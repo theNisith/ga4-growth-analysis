@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GA4 growth analysis</title>
+<style>
+:root { color-scheme: light; --page:#f6f6f4; --surface:#fff; --text:#191919; --muted:#666; --line:#e4e4e0; --s1:#257de0; --s2:#f47230; --s3:#00b894; --band:#257de026; }
+@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --page:#101010; --surface:#191919; --text:#efefef; --muted:#9c9c9c; --line:#333; --s1:#338ced; --s2:#e76624; --s3:#00a888; --band:#338ced33; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--page); color:var(--text); font:15px/1.5 "Segoe UI", system-ui, sans-serif; }
+main { max-width:1080px; margin:0 auto; padding:32px 20px 64px; }
+h1 { font-size:28px; line-height:1.2; margin:0 0 6px; } h2 { font-size:18px; margin:0 0 2px; } h3 { font-size:16px; margin:0 0 10px; }
+.sub { color:var(--muted); margin:0 0 14px; }
+.tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin:24px 0; }
+.tile, section { background:var(--surface); border:1px solid var(--line); border-radius:8px; }
+.tile { padding:14px 16px; } .tile b { display:block; font-size:24px; font-weight:600; } .tile span { color:var(--muted); font-size:13px; }
+section { padding:20px; margin-bottom:16px; min-width:0; }
+.two { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr)); gap:16px; }
+svg { display:block; width:100%; height:auto; overflow:visible; } svg text { fill:var(--text); font-size:12px; } svg text.m { fill:var(--muted); }
+.legend { display:flex; flex-wrap:wrap; gap:6px 16px; font-size:13px; margin-bottom:8px; } .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:6px; }
+details { margin-top:12px; font-size:13px; } summary { cursor:pointer; color:var(--muted); }
+.scroll { overflow-x:auto; } table { border-collapse:collapse; margin-top:8px; font-variant-numeric:tabular-nums; } th,td { text-align:left; padding:4px 14px 4px 0; border-bottom:1px solid var(--line); white-space:nowrap; }
+dl { display:grid; grid-template-columns:130px 1fr; gap:6px 12px; margin:0; } dt { color:var(--muted); } dd { margin:0; }
+@media (max-width:560px) { dl { grid-template-columns:1fr; gap:0; } dd { margin-bottom:8px; } }
+#tip { position:fixed; pointer-events:none; background:var(--text); color:var(--surface); padding:6px 9px; border-radius:5px; font-size:12px; white-space:pre-line; display:none; z-index:2; }
+</style>
+</head>
+<body>
+<main>
+<h1>Where the Google Merchandise Store loses customers</h1>
+<p class="sub">Growth analysis of Google's public GA4 sample, 1 November 2020 to 31 January 2021. The data is anonymised by Google and has no advertising cost, so return on ad spend cannot be calculated.</p>
+<div class="tiles" id="tiles"></div>
+<section><h2>Visits per day, with a 14-day forecast</h2><p class="sub" id="fnote"></p><div id="trend"></div></section>
+<div class="two">
+<section><h2>Funnel: where visitors drop off</h2><p class="sub">Visitors since 26 November 2020, when cart tracking became steady. Each step counts only people who did every step before it.</p><div id="funnel"></div></section>
+<section><h2>Conversion rate by channel</h2><p class="sub">Share of visits that ended in a purchase.</p><div id="channels"></div></section>
+<section><h2>Which channel gets credit for purchases</h2><p class="sub">Three ways of sharing credit for the same purchase visits.</p><div id="attr"></div></section>
+<section><h2>Which new visitors come back and buy</h2><p class="sub" id="snote"></p><div id="score"></div></section>
+</div>
+<section><h2>Days with unusual traffic</h2><p class="sub">More than 40% away from the average of the same weekday in the previous four weeks.</p><div id="alerts" class="scroll"></div></section>
+<h2 style="margin:28px 0 12px">Recommendations</h2>
+<div id="recs"></div>
+</main>
+<div id="tip"></div>
+<script>
+const D = /*DATA*/null;
+const $ = id => document.getElementById(id), n = x => Math.round(x).toLocaleString('en-US'), p = (x, d = 1) => (100 * x).toFixed(d) + '%';
+const day = s => new Date(s.slice(0, 10)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const tipAttr = t => `data-tip="${t.replace(/"/g, '&quot;')}"`;
+const table = (heads, rows) => `<table><tr>${heads.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</table>`;
+const more = t => `<details><summary>Show the numbers</summary><div class="scroll">${t}</div></details>`;
+const bar = (x, y, w, h, c) => { const r = Math.min(4, w); return `<path fill="${c}" d="M${x},${y}h${w - r}a${r},${r} 0 0 1 ${r},${r}v${h - 2 * r}a${r},${r} 0 0 1 ${-r},${r}h${-(w - r)}z"/>`; };
+
+const k = D.kpis;
+$('tiles').innerHTML = [['Visits', n(k.sessions)], ['Visitors', n(k.visitors)], ['Orders', n(k.orders)], ['Revenue', '$' + n(k.revenue)], ['Conversion rate', p(k.conversion, 2)], ['Average order', '$' + k.order_value.toFixed(2)]]
+  .map(([a, b]) => `<div class="tile"><span>${a}</span><b>${b}</b></div>`).join('');
+
+function bars(id, rows, format, tip) {
+  const W = 460, left = 128, rowH = 34, max = Math.max(...rows.map(r => r.v));
+  $(id).innerHTML = `<svg viewBox="0 0 ${W} ${rows.length * rowH}" role="img">` + rows.map((r, i) => {
+    const y = i * rowH, w = Math.max(1, r.v / max * (W - left - 92));
+    return `<g ${tipAttr(tip(r))}><rect x="0" y="${y}" width="${W}" height="${rowH}" fill="transparent"/><text x="${left - 10}" y="${y + 21}" text-anchor="end">${r.name}</text>${bar(left, y + 7, w, 20, 'var(--s1)')}<text x="${left + w + 7}" y="${y + 21}">${format(r)}</text></g>`;
+  }).join('') + '</svg>';
+}
+
+// Trend and forecast
+const hist = D.daily.map(d => ({ d: d.day, v: d.sessions })), fc = D.forecast.map(d => ({ d: d.day, v: d.forecast, lo: d.low, hi: d.high })), all = hist.concat(fc);
+{ const W = 1000, H = 260, L = 44, B = 24, T = 14, max = 8000, X = i => L + i / (all.length - 1) * (W - L - 8), Y = v => T + (1 - v / max) * (H - T - B), h = hist.length;
+  const path = (a, o) => a.map((r, i) => (i ? 'L' : 'M') + X(i + o).toFixed(1) + ',' + Y(r.v).toFixed(1)).join('');
+  const band = fc.map((r, i) => (i ? 'L' : 'M') + X(i + h) + ',' + Y(r.hi)).join('') + fc.map((r, i) => 'L' + X(i + h) + ',' + Y(r.lo)).reverse().join('') + 'Z';
+  $('trend').innerHTML = `<div class="legend"><span><i style="background:var(--s1)"></i>Actual visits</span><span><i style="background:var(--s2)"></i>Forecast</span><span><i style="background:var(--band)"></i>Usual error range</span></div><svg viewBox="0 0 ${W} ${H}" role="img">`
+    + [0, 2000, 4000, 6000, 8000].map(v => `<line x1="${L}" x2="${W - 8}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text class="m" x="${L - 8}" y="${Y(v) + 4}" text-anchor="end">${n(v)}</text>`).join('')
+    + all.map((r, i) => i % 14 ? '' : `<text class="m" x="${X(i)}" y="${H - 4}" text-anchor="middle">${day(r.d)}</text>`).join('')
+    + `<path d="${band}" fill="var(--band)"/><path d="${path(hist, 0)}" fill="none" stroke="var(--s1)" stroke-width="2"/><path d="${path([hist[h - 1], ...fc], h - 1)}" fill="none" stroke="var(--s2)" stroke-width="2"/>`
+    + all.map((r, i) => `<rect x="${X(i) - 4.5}" y="${T}" width="9" height="${H - T - B}" fill="transparent" ${tipAttr(`${day(r.d)}\n${n(r.v)} visits${r.lo ? ` (forecast)\nrange ${n(r.lo)} to ${n(r.hi)}` : ''}`)}/>`).join('') + '</svg>'
+    + more(table(['Day', 'Forecast', 'Low', 'High'], fc.map(r => [day(r.d), n(r.v), n(r.lo), n(r.hi)]))); }
+const m = D.method;
+$('fnote').textContent = `On five past two-week periods, the forecast missed by ${p(m.forecast_error, 0)} on average, against ${p(m.backtest['Repeat last week'], 0)} for simply repeating last week. Purchases per day were too uneven to forecast well (${p(m.purchase_error, 0)} error), so only visits are shown.`;
+
+const f = D.funnel.map((r, i) => ({ name: r.step, v: r.visitors, step: i ? r.visitors / D.funnel[i - 1].visitors : 1 }));
+bars('funnel', f, r => r.step === 1 ? n(r.v) : `${n(r.v)} (${p(r.step, 0)})`, r => `${r.name}: ${n(r.v)} visitors\n${p(r.step)} of the step before`);
+$('funnel').insertAdjacentHTML('beforeend', '<p class="sub" style="margin:10px 0 0">The percentage is the share of the step before.</p>');
+
+const ch = D.channels.map(r => ({ ...r, name: r.channel, v: r.conversion_rate })).sort((a, b) => b.v - a.v);
+bars('channels', ch, r => p(r.v, 2), r => `${r.name}\n${n(r.purchase_sessions)} purchases from ${n(r.sessions)} visits`);
+$('channels').insertAdjacentHTML('beforeend', more(table(['Channel', 'Visits', 'Viewed a product', 'Purchases', 'Conversion'], ch.map(r => [r.name, n(r.sessions), p(r.item_view_rate), n(r.purchase_sessions), p(r.v, 2)]))));
+
+{ const models = [['first_touch', 'First touch', '--s1'], ['last_touch', 'Last touch (not Direct)', '--s2'], ['linear', 'Equal split', '--s3']], rows = D.attribution.filter(r => r.last_touch >= 10), W = 460, L = 128, G = 54, max = Math.max(...rows.map(r => Math.max(r.first_touch, r.last_touch)));
+  $('attr').innerHTML = `<div class="legend">${models.map(a => `<span><i style="background:var(${a[2]})"></i>${a[1]}</span>`).join('')}</div><svg viewBox="0 0 ${W} ${rows.length * G}" role="img">` + rows.map((r, i) => `<text x="${L - 10}" y="${i * G + 29}" text-anchor="end">${r.channel}</text>` + models.map((a, j) => { const w = Math.max(1, r[a[0]] / max * (W - L - 50)), y = i * G + 3 + j * 15; return `<g ${tipAttr(`${r.channel}, ${a[1].toLowerCase()}\n${n(r[a[0]])} purchases`)}>${bar(L, y, w, 13, `var(${a[2]})`)}<text x="${L + w + 6}" y="${y + 11}">${n(r[a[0]])}</text></g>`; }).join('')).join('') + '</svg>'
+    + more(table(['Channel', ...models.map(a => a[1])], D.attribution.map(r => [r.channel, ...models.map(a => n(r[a[0]]))]))); }
+
+bars('score', D.score_tenths.slice(0, 5).map(r => ({ ...r, name: ['Top 10%', '10 to 20%', '20 to 30%', '30 to 40%', '40 to 50%'][r.tenth - 1], v: r.share_of_buyers })), r => p(r.v, 0), r => `${r.name} by score\n${n(r.buyers)} buyers among ${n(r.visitors)} visitors`);
+$('score').insertAdjacentHTML('beforeend', more(table(['Signal', 'Weight'], D.score_weights.map(r => [r.feature, r.weight.toFixed(2)]))));
+$('snote').textContent = `Share of later buyers in each score group, tested on ${n(m.test_visitors)} later visitors (${m.test_buyers} bought). AUC ${m.auc.toFixed(3)}, where 0.5 is guessing. Ranking by engaged time alone already gets ${m.time_only_auc.toFixed(3)}, so the full model adds only a little.`;
+
+$('alerts').innerHTML = table(['Day', 'Visits', 'Usual for that weekday', 'Difference'], D.alerts.map(r => [day(r.day), n(r.sessions), n(r.usual), (r.change > 0 ? '+' : '') + p(r.change, 0)]));
+$('recs').innerHTML = D.recommendations.map((r, i) => `<section><h3>${i + 1}. ${r.title}</h3><dl>${[['Finding', 'finding'], ['Reason', 'reason'], ['Recommendation', 'recommendation'], ['Target', 'target'], ['Action', 'action'], ['Measured result', 'result']].map(([a, b]) => `<dt>${a}</dt><dd>${r[b]}</dd>`).join('')}</dl></section>`).join('');
+
+const tip = $('tip');
+document.addEventListener('mousemove', e => { const t = e.target.closest('[data-tip]'); if (!t) { tip.style.display = 'none'; return; } tip.textContent = t.dataset.tip; tip.style.display = 'block'; tip.style.left = Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 8) + 'px'; tip.style.top = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8) + 'px'; });
+</script>
+</body>
+</html>
